@@ -3433,7 +3433,7 @@ function aplicarUsuarioNaTela(usuario) {
 }
 
 // --- Usuário offline (não depende do servidor/api.php) ---
-// Login: Admin  |  Senha: admin123
+// Login: Admin  |  Senha: admin123  (apenas para pré-visualização local)
 var USUARIO_OFFLINE = {
   login: 'Admin',
   senha: 'admin123',
@@ -3453,8 +3453,13 @@ window.loginConfirmar = function () {
 
   mostrarLoginErro('');
 
-  // Login offline: entra na hora, sem precisar do servidor.
-  if (false) {
+  // Login offline: SÓ funciona ao abrir o arquivo no próprio computador
+  // (file:// ou localhost) para pré-visualizar. No site publicado fica desligado.
+  var _h = location.hostname;
+  // arquivo local, localhost, ou prévia do Netlify (ex.: teste--meusite.netlify.app / deploy-preview-3--meusite.netlify.app)
+  var _local = location.protocol === 'file:' || _h === 'localhost' || _h === '127.0.0.1' ||
+               /^[a-z0-9-]+--[a-z0-9-]+\.netlify\.app$/.test(_h) || /^deploy-preview-\d+--/.test(_h);
+  if (_local && login.toLowerCase() === USUARIO_OFFLINE.login.toLowerCase() && senha === USUARIO_OFFLINE.senha) {
     aplicarUsuarioNaTela(USUARIO_OFFLINE.usuario);
     return;
   }
@@ -4366,6 +4371,15 @@ window.exportCSV = function (escopo) {
 #ferr-overlay .ferr-res .big{font-size:20px;font-weight:700;color:var(--sap);margin-bottom:6px;}
 #ferr-overlay .ferr-res.err{background:var(--red-faint);color:var(--red);font-weight:600;}
 #ferr-overlay .ferr-voltar{border:none;background:none;color:var(--sap);font-family:var(--font);font-size:12.5px;font-weight:600;cursor:pointer;padding:0;margin-bottom:12px;}
+#ferr-overlay .ferr-edit-row{border:1px solid var(--gray-200);border-radius:10px;padding:10px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px;}
+#ferr-overlay .ferr-edit-row input{width:100%;height:34px;border:1px solid var(--gray-300);border-radius:8px;padding:0 10px;font-family:var(--font);font-size:13px;background:var(--white);color:var(--gray-800);box-sizing:border-box;}
+#ferr-overlay .ferr-edit-acoes{display:flex;gap:6px;justify-content:flex-end;}
+#ferr-overlay .ferr-edit-acoes button{border:1px solid var(--gray-300);background:var(--white);color:var(--gray-700);border-radius:6px;height:28px;min-width:30px;cursor:pointer;font-size:12px;}
+#ferr-overlay .ferr-edit-acoes button:hover{background:var(--gray-100);}
+#ferr-overlay .ferr-links-lista{display:flex;flex-direction:column;gap:8px;}
+#ferr-overlay .ferr-link{display:block;padding:11px 14px;border:1px solid var(--gray-200);border-radius:10px;text-decoration:none;color:var(--gray-800);font-family:var(--font);font-size:13.5px;}
+#ferr-overlay .ferr-link:hover{border-color:var(--sap);background:var(--sap-faint);}
+#ferr-overlay .ferr-link small{display:block;font-weight:400;color:var(--gray-500);font-size:11.5px;margin-top:2px;}
 [data-theme="dark"] #ferr-overlay .ferr-res{background:rgba(0,112,243,0.14);}
 [data-theme="dark"] #ferr-overlay .ferr-res .big{color:#6aa8ff;}
 </style>
@@ -4382,6 +4396,30 @@ window.exportCSV = function (escopo) {
           <span style="font-size:22px;">🎂</span>
           <span>Calculadora de Idade<small>Calcula a idade em anos, meses e dias a partir da data de nascimento</small></span>
         </button>
+        <button class="ferr-tool" onclick="ferrMostrar('links')">
+          <span style="font-size:22px;">🔗</span>
+          <span>Links úteis<small>Consulta de Passe Livre, ID Jovem, CPF e outros</small></span>
+        </button>
+      </div>
+
+      <div id="ferr-links" style="display:none;">
+        <button class="ferr-voltar" onclick="ferrMostrar('menu')">← Voltar</button>
+        <div id="links-view">
+          <div class="ferr-links-lista" id="links-lista"></div>
+          <div id="links-vazio" style="display:none;color:var(--gray-500);font-size:13px;padding:6px 2px;">Nenhum link cadastrado.</div>
+          <div class="ferr-btns" id="links-admin-bar" style="display:none;margin-top:14px;">
+            <button class="ferr-btn" onclick="linksEditar()">✏️ Editar links</button>
+          </div>
+        </div>
+        <div id="links-edit" style="display:none;">
+          <div id="links-edit-lista"></div>
+          <button class="ferr-btn" style="width:100%;flex:none;" onclick="linksAddLinha()">+ Adicionar link</button>
+          <div class="ferr-btns" style="margin-top:12px;">
+            <button class="ferr-btn" onclick="linksCancelar()">Cancelar</button>
+            <button class="ferr-btn pri" onclick="linksSalvar()">Salvar</button>
+          </div>
+          <div id="links-msg" style="margin-top:8px;font-size:12px;color:var(--red);"></div>
+        </div>
       </div>
 
       <div id="ferr-idade" style="display:none;">
@@ -4429,7 +4467,8 @@ window.exportCSV = function (escopo) {
   window.ferrMostrar = function (qual) {
     el('ferr-menu').style.display = qual === 'menu' ? 'block' : 'none';
     el('ferr-idade').style.display = qual === 'idade' ? 'block' : 'none';
-    el('ferr-titulo').textContent = qual === 'idade' ? '🎂 Calculadora de Idade' : '🧰 Ferramentas';
+    el('ferr-links').style.display = qual === 'links' ? 'block' : 'none';
+    el('ferr-titulo').textContent = qual === 'idade' ? '🎂 Calculadora de Idade' : (qual === 'links' ? '🔗 Links úteis' : '🧰 Ferramentas');
     if (qual === 'idade') {
       if (!el('idade-ref').value) el('idade-ref').value = hojeISO();
       setTimeout(function () { el('idade-nasc').focus(); }, 30);
@@ -4485,6 +4524,170 @@ window.exportCSV = function (escopo) {
     if (e.key === 'Escape') fecharFerramentas();
     if (e.key === 'Enter' && el('ferr-idade').style.display === 'block') idadeCalcular();
   });
+})();
+</script>
+<script>
+/* Ferramentas > Links úteis: lista editável por administradores e compartilhada
+   com todos pelo banco de dados (tabela links_uteis), igual aos Textos padrão. */
+(function () {
+  var KEY = 'links_uteis_v1';
+  var PADRAO = [
+    { titulo: 'Passe Livre ANTT', url: 'https://passelivre.antt.gov.br/consultar-credencial' },
+    { titulo: 'Ceturb/ES', url: 'https://passelivre.ceturb.es.gov.br/forms/valida?key' },
+    { titulo: 'Vale Social Detro', url: 'https://www.valesocial.rj.gov.br/index.php/consulta' },
+    { titulo: 'Agerba/BA', url: 'http://passelivre.sjdh.ba.gov.br/index.php?Index/consultar' },
+    { titulo: 'ID Jovem', url: 'https://idjovem.juventude.gov.br/' },
+    { titulo: 'Consulta CPF', url: 'https://servicos.receita.fazenda.gov.br/Servicos/CPF/ConsultaSituacao/ConsultaPublica.asp' }
+  ];
+  var ultimaNuvem = null, rascunho = [];
+
+  function $(id) { return document.getElementById(id); }
+  function ehAdmin() { var u = window.currentUsuario; return !!(u && (u.is_admin === true || u.is_admin === 1 || u.is_admin === '1')); }
+  function normUrl(u) {
+    u = String(u || '').trim();
+    if (!u) return '';
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    try { var x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch (_) { return ''; }
+  }
+  function limpar(arr) {
+    var out = [];
+    (Array.isArray(arr) ? arr : []).forEach(function (l) {
+      var t = String((l && l.titulo) || '').trim().slice(0, 80), u = normUrl(l && l.url);
+      if (t && u) out.push({ titulo: t, url: u });
+    });
+    return out;
+  }
+  function lerLocal() {
+    try {
+      var v = JSON.parse(localStorage.getItem(KEY));
+      if (Array.isArray(v)) return limpar(v);
+    } catch (_) {}
+    return PADRAO.slice();
+  }
+  function gravarLocal(arr) { try { localStorage.setItem(KEY, JSON.stringify(arr)); } catch (_) {} }
+
+  function render() {
+    var box = $('links-lista'); if (!box) return;
+    var lista = lerLocal();
+    box.textContent = '';
+    lista.forEach(function (l) {
+      var a = document.createElement('a');
+      a.className = 'ferr-link'; a.href = l.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      var b = document.createElement('b'); b.textContent = l.titulo;
+      var sm = document.createElement('small');
+      try { sm.textContent = new URL(l.url).host; } catch (_) { sm.textContent = l.url; }
+      a.appendChild(b); a.appendChild(sm); box.appendChild(a);
+    });
+    $('links-vazio').style.display = lista.length ? 'none' : 'block';
+    $('links-admin-bar').style.display = ehAdmin() ? 'flex' : 'none';
+  }
+
+  async function sincronizar() {
+    if (typeof sbFetch !== 'function') return;
+    try {
+      var linhas = await sbFetch('links_uteis', 'GET');
+      if (!Array.isArray(linhas) || !linhas.length) return;
+      var ult = linhas[linhas.length - 1];
+      if (!ult || !ult.dados || ult.dados === ultimaNuvem) return;
+      var arr = JSON.parse(ult.dados);
+      if (!Array.isArray(arr)) return;
+      ultimaNuvem = ult.dados;
+      gravarLocal(limpar(arr));
+      if ($('links-view') && $('links-view').style.display !== 'none') render();
+    } catch (_) { /* sem banco ou tabela ainda não criada: usa a cópia local */ }
+  }
+
+  // ---- edição (só administradores) ----
+  function desenharEdicao() {
+    var box = $('links-edit-lista'); box.textContent = '';
+    rascunho.forEach(function (l, i) {
+      var row = document.createElement('div'); row.className = 'ferr-edit-row';
+      var t = document.createElement('input'); t.placeholder = 'Nome do link'; t.maxLength = 80; t.value = l.titulo;
+      t.oninput = function () { rascunho[i].titulo = t.value; };
+      var u = document.createElement('input'); u.placeholder = 'https://...'; u.value = l.url;
+      u.oninput = function () { rascunho[i].url = u.value; };
+      var ac = document.createElement('div'); ac.className = 'ferr-edit-acoes';
+      [['↑', function () { mover(i, -1); }, i === 0], ['↓', function () { mover(i, 1); }, i === rascunho.length - 1],
+       ['🗑', function () { rascunho.splice(i, 1); desenharEdicao(); }, false]].forEach(function (d) {
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = d[0]; b.disabled = d[2]; b.onclick = d[1]; ac.appendChild(b);
+      });
+      row.appendChild(t); row.appendChild(u); row.appendChild(ac); box.appendChild(row);
+    });
+  }
+  function mover(i, d) { var j = i + d; if (j < 0 || j >= rascunho.length) return; var x = rascunho[i]; rascunho[i] = rascunho[j]; rascunho[j] = x; desenharEdicao(); }
+
+  window.linksEditar = function () {
+    if (!ehAdmin()) return;
+    rascunho = lerLocal().map(function (l) { return { titulo: l.titulo, url: l.url }; });
+    $('links-msg').textContent = '';
+    $('links-view').style.display = 'none'; $('links-edit').style.display = 'block';
+    desenharEdicao();
+  };
+  window.linksAddLinha = function () { rascunho.push({ titulo: '', url: '' }); desenharEdicao(); };
+  window.linksCancelar = function () { $('links-edit').style.display = 'none'; $('links-view').style.display = 'block'; render(); };
+  window.linksSalvar = async function () {
+    if (!ehAdmin()) return;
+    var msg = $('links-msg'); msg.textContent = '';
+    var finais = [];
+    for (var i = 0; i < rascunho.length; i++) {
+      var t = String(rascunho[i].titulo || '').trim(), raw = String(rascunho[i].url || '').trim();
+      if (!t && !raw) continue; // linha em branco: ignora
+      var u = normUrl(raw);
+      if (!t || !u) { msg.textContent = 'Linha ' + (i + 1) + ': preencha o nome e um endereço válido (http ou https).'; return; }
+      finais.push({ titulo: t.slice(0, 80), url: u });
+    }
+    gravarLocal(finais);
+    var json = JSON.stringify(finais), ok = true;
+    if (typeof sbFetch === 'function') {
+      try {
+        var r = await sbFetch('links_uteis', 'POST', { dados: json, atualizado_por: window.currentUser || '', atualizado_em: new Date().toLocaleString('pt-BR') });
+        ok = (r === true); // sbFetch devolve true/false nas gravações
+      } catch (_) { ok = false; }
+    } else ok = false;
+    if (ok) ultimaNuvem = json;
+    try { if (typeof showToast === 'function') showToast(ok ? '✅ Links atualizados para todos!' : '⚠️ Salvo só neste computador (sem conexão com o banco).', ok); } catch (_) {}
+    $('links-edit').style.display = 'none'; $('links-view').style.display = 'block'; render();
+  };
+
+  // abre o painel: mostra a cópia local na hora e atualiza pelo banco em seguida
+  var _ferrMostrar = window.ferrMostrar;
+  window.ferrMostrar = function (qual) {
+    _ferrMostrar(qual);
+    if (qual === 'links') {
+      $('links-edit').style.display = 'none'; $('links-view').style.display = 'block';
+      render(); sincronizar();
+    }
+  };
+  render();
+})();
+</script>
+<script>
+/* Filtro "Todos os usuários" (Registros): além da lista fixa, inclui automaticamente
+   qualquer usuário que apareça nos tickets (ex.: novos usuários cadastrados). */
+(function () {
+  function atualizarFiltroUsuarios() {
+    var sel = document.getElementById('log-filter-usuario-mem');
+    if (!sel || typeof tickets === 'undefined' || !Array.isArray(tickets)) return;
+    var fixos = {};
+    Array.prototype.forEach.call(sel.options, function (o) { if (!o.getAttribute('data-dyn')) fixos[o.value] = true; });
+    var extras = {};
+    tickets.forEach(function (t) {
+      var u = t && t.usuario ? String(t.usuario).trim() : '';
+      if (u && u !== '—' && !fixos[u]) extras[u] = true;
+    });
+    var nomes = Object.keys(extras).sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
+    var atuais = Array.prototype.filter.call(sel.options, function (o) { return o.getAttribute('data-dyn'); }).map(function (o) { return o.value; });
+    if (atuais.join('|') === nomes.join('|')) return; // nada mudou
+    var valor = sel.value;
+    Array.prototype.slice.call(sel.options).forEach(function (o) { if (o.getAttribute('data-dyn')) sel.removeChild(o); });
+    nomes.forEach(function (n) {
+      var o = document.createElement('option'); o.value = n; o.textContent = n; o.setAttribute('data-dyn', '1'); sel.appendChild(o);
+    });
+    sel.value = valor;
+  }
+  var _renderLogOrig = renderLog;
+  renderLog = function () { try { atualizarFiltroUsuarios(); } catch (_) {} return _renderLogOrig.apply(this, arguments); };
+  try { atualizarFiltroUsuarios(); } catch (_) {}
 })();
 </script>
 </body>

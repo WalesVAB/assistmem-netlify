@@ -2,6 +2,7 @@
    essas chamadas são atendidas pelo Supabase (dados + login) e por uma
    Netlify Function (administração de usuários). */
 (function () {
+  if (!window.supabase) return; // aberto fora da pasta do projeto (pré-visualização): sem Supabase
   // >>> PREENCHA com os dados do seu projeto Supabase (Settings > API) <<<
   var SUPABASE_URL = 'https://qijpbfheivtnlghopdaq.supabase.co';
   var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFpanBiZmhlaXZ0bmxnaG9wZGFxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI1NjM4MTksImV4cCI6MjEwODEzOTgxOX0.lsNDQI9LBUQBSkELJETnh08SW9c2-4SQIUQNE8pABgU';
@@ -22,7 +23,8 @@
     agentes: { key: 'codigo', cols: ['codigo', 'nome'], order: 'codigo' },
     ods: { key: 'codigo', cols: ['codigo', 'nome'], order: 'codigo' },
     tickets: { key: null, cols: ['tipo', 'resumo', 'texto', 'agente', 'data', 'hora'], order: 'id' },
-    textos_padrao: { key: null, cols: ['dados', 'atualizado_por', 'atualizado_em'], order: 'id' }
+    textos_padrao: { key: null, cols: ['dados', 'atualizado_por', 'atualizado_em'], order: 'id' },
+    links_uteis: { key: null, cols: ['dados', 'atualizado_por', 'atualizado_em'], order: 'id' }
   };
 
   function json(obj, status) {
