@@ -81,7 +81,15 @@
     return out;
   }
 
-  async function listTable(table) {
+  // Uma consulta por tabela de cada vez: se duas chamadas simultâneas buscassem a lista
+  // inteira, os mesmos tickets entrariam no cache duas vezes (lista duplicada na tela).
+  var fila = {};
+  function listTable(table) {
+    var p = (fila[table] || Promise.resolve()).catch(function () {}).then(function () { return listTableUma(table); });
+    fila[table] = p;
+    return p;
+  }
+  async function listTableUma(table) {
     var cfg = TABLES[table];
     if (!cfg) throw Err('Tabela inválida: ' + table);
     await requireSession();
@@ -96,7 +104,11 @@
     // tabelas só-de-inserção: busca só o que é novo
     if (!c) c = cache[table] = { rows: [], at: 0, maxId: null };
     var novos = await fetchPages(table, cfg, c.maxId);
-    if (novos.length) { c.rows = c.rows.concat(novos); c.maxId = novos[novos.length - 1].id; }
+    if (novos.length) {
+      var vistos = c.ids || (c.ids = {});
+      novos = novos.filter(function (r) { if (vistos[r.id]) return false; vistos[r.id] = 1; return true; }); // nunca repete um id
+      c.rows = c.rows.concat(novos); c.maxId = Math.max(c.maxId || 0, c.rows.length ? c.rows[c.rows.length - 1].id : 0);
+    }
     c.at = Date.now();
     return copy(c.rows);
   }
