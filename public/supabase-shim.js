@@ -152,7 +152,7 @@
       var p = padrao(t);
       q = q.or(['resumo', 'texto', 'tipo', 'agente', 'data', 'hora'].map(function (col) { return col + '.ilike."' + p + '"'; }).join(','));
     });
-    var out = [], from = 0, MAX = 3000, cortou = false;
+    var out = [], from = 0, MAX = 10000, cortou = false;
     for (;;) {
       var r = await q.order('id', { ascending: false }).range(from, from + PAGE - 1);
       if (r.error) throw Err(r.error.message || 'Erro ao buscar.', r.status || 500);

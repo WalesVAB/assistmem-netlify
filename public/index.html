@@ -4796,7 +4796,7 @@ window.exportCSV = function (escopo) {
       var r = await window.__assistmemHistorico(cr);
       feitos[chave] = 1;
       if (r.novos) await sincronizar();
-      pill(r.cortou ? '⚠️ Muitos resultados: mostrando os 3000 mais recentes. Refine a busca.' : '', r.cortou);
+      pill(r.cortou ? '⚠️ Muitos resultados: mostrando os 10000 mais recentes. Refine a busca.' : '', r.cortou);
       if (!r.cortou) pill('');
     } catch (e) {
       pill('⚠️ Não consegui buscar no histórico: ' + (e && e.message || e), true);
