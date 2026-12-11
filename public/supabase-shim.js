@@ -66,11 +66,12 @@
     return row;
   }
 
-  async function fetchPages(table, cfg, sinceId) {
+  async function fetchPages(table, cfg, sinceId, filtro) {
     var out = [], from = 0;
     for (;;) {
       var q = sb.from(table).select('*');
       if (sinceId != null) q = q.gt('id', sinceId);
+      if (filtro) q = filtro(q);
       q = q.order(cfg.order, { ascending: true }).range(from, from + PAGE - 1);
       var r = await q;
       if (r.error) throw Err(r.error.message || 'Erro ao consultar.', r.status || 500);
@@ -103,14 +104,77 @@
     }
     // tabelas só-de-inserção: busca só o que é novo
     if (!c) c = cache[table] = { rows: [], at: 0, maxId: null };
-    var novos = await fetchPages(table, cfg, c.maxId);
-    if (novos.length) {
-      var vistos = c.ids || (c.ids = {});
-      novos = novos.filter(function (r) { if (vistos[r.id]) return false; vistos[r.id] = 1; return true; }); // nunca repete um id
-      c.rows = c.rows.concat(novos); c.maxId = Math.max(c.maxId || 0, c.rows.length ? c.rows[c.rows.length - 1].id : 0);
+    // tickets: na 1ª carga baixa só os últimos dias; o histórico vem sob demanda (busca / "Ver mais")
+    var filtro = null;
+    if (table === 'tickets' && c.maxId == null) {
+      c.desde = JANELA_INICIO();
+      filtro = function (q) { return q.gte('criado_em', c.desde); };
     }
+    var novos = await fetchPages(table, cfg, c.maxId, filtro);
+    mesclar(c, novos);
     c.at = Date.now();
     return copy(c.rows);
+  }
+
+
+  // ---- Tickets: janela recente + histórico sob demanda ----
+  var DIAS_JANELA = 2; // hoje + 2 dias anteriores já na abertura
+  function hojeBRT() { return BRT.format(new Date()).slice(0, 10); } // yyyy-mm-dd em Brasília
+  function somaDias(ymd, n) { var d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function JANELA_INICIO() { return somaDias(hojeBRT(), -DIAS_JANELA) + 'T00:00:00-03:00'; }
+  function mesclar(c, novos) {
+    var vistos = c.ids || (c.ids = {}), add = [];
+    novos.forEach(function (r) { if (!vistos[r.id]) { vistos[r.id] = 1; add.push(r); } });
+    if (add.length) {
+      c.rows = c.rows.concat(add);
+      add.forEach(function (r) { if (c.maxId == null || r.id > c.maxId) c.maxId = r.id; });
+    }
+    return add.length;
+  }
+  function cacheTickets() { return cache.tickets || (cache.tickets = { rows: [], at: 0, maxId: null }); }
+  function semAcento(v) { return String(v == null ? '' : v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  // termo -> padrão ilike que ignora acentos (vogais/c/n viram "qualquer 1 caractere"); o app refina depois com a busca exata
+  function padrao(t) {
+    return '%' + semAcento(t).replace(/["\\]/g, '').replace(/[%_]/g, '\\$&').replace(/[aeioucn]/g, '_') + '%';
+  }
+  // Busca no banco inteiro (servidor) e põe o resultado no cache; o app então redesenha como sempre.
+  async function historico(cr) {
+    await requireSession();
+    var c = cacheTickets(), q = sb.from('tickets').select('*');
+    var de = cr.de || '', ate = cr.ate || '';
+    if (de && ate && de > ate) { var x = de; de = ate; ate = x; }
+    if (de) q = q.gte('criado_em', de + 'T00:00:00-03:00');
+    if (ate) q = q.lt('criado_em', somaDias(ate, 1) + 'T00:00:00-03:00');
+    if (cr.usuario) q = q.eq('agente', cr.usuario);
+    if (cr.solicitante) q = q.eq('resumo', cr.solicitante);
+    if (cr.tipo) q = /^CI - /.test(cr.tipo) ? q.ilike('tipo', '%CI%') : q.eq('tipo', cr.tipo);
+    semAcento(cr.busca).split(/\s+/).filter(Boolean).forEach(function (t) {
+      var p = padrao(t);
+      q = q.or(['resumo', 'texto', 'tipo', 'agente', 'data', 'hora'].map(function (col) { return col + '.ilike."' + p + '"'; }).join(','));
+    });
+    var out = [], from = 0, MAX = 3000, cortou = false;
+    for (;;) {
+      var r = await q.order('id', { ascending: false }).range(from, from + PAGE - 1);
+      if (r.error) throw Err(r.error.message || 'Erro ao buscar.', r.status || 500);
+      out = out.concat(r.data.map(brt));
+      if (r.data.length < PAGE) break;
+      from += PAGE;
+      if (out.length >= MAX) { cortou = true; break; }
+    }
+    return { novos: mesclar(c, out), achados: out.length, cortou: cortou };
+  }
+  // Carrega o dia (com tickets) imediatamente anterior ao mais antigo já carregado. Devolve false se não há mais.
+  async function historicoDiaAnterior() {
+    await requireSession();
+    var c = cacheTickets();
+    var ate = c.desde || JANELA_INICIO();
+    var r = await sb.from('tickets').select('criado_em').lt('criado_em', ate).order('criado_em', { ascending: false }).limit(1);
+    if (r.error) throw Err(r.error.message || 'Erro ao buscar.', r.status || 500);
+    if (!r.data.length) { c.completo = true; return { achou: false }; }
+    var dia = brt({ criado_em: r.data[0].criado_em }).criado_em.slice(0, 10);
+    var res = await historico({ de: dia, ate: dia });
+    c.desde = dia + 'T00:00:00-03:00';
+    return { achou: true, dia: dia, novos: res.novos };
   }
 
   async function writeTable(body) {
@@ -180,7 +244,7 @@
   }
 
   async function handleApi(url, init) {
-    var q = new URL(url, location.href).searchParams;
+    var q = new URL(url, 'http://localhost/').searchParams;
     var method = (init.method || 'GET').toUpperCase();
     if (method === 'GET') {
       var a = q.get('action');
@@ -229,4 +293,8 @@
     catch (e) { return json({ error: String(e.message || e) }, e.status || 500); }
   };
   window.__assistmemSupabase = sb;
+  window.__assistmemHistorico = historico;
+  window.__assistmemDiaAnterior = historicoDiaAnterior;
+  window.__assistmemDesdeKey = function () { var c = cache.tickets; return c && c.desde ? c.desde.slice(0, 10).replace(/-/g, '') : ''; };
+  window.__assistmemMais = function () { var c = cache.tickets; return !(c && c.completo); };
 })();
